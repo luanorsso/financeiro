@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cartão de crédito</title>
+<meta name="claude:search" content="Painel do cartão de crédito com gastos por mês e por categoria, parcelas em andamento e assinaturas. Clique numa categoria para ver as compras.">
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--mut:#6e6e73;--card:#f5f5f7;--line:#e5e5ea;--acc:#c96a2b}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1c1c1e;--fg:#f2f2f7;--mut:#a1a1a6;--card:#2c2c2e;--line:#3a3a3c;--acc:#f0a06a}}
+:root[data-theme="dark"]{--bg:#1c1c1e;--fg:#f2f2f7;--mut:#a1a1a6;--card:#2c2c2e;--line:#3a3a3c;--acc:#f0a06a}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
+body{padding:16px;max-width:760px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:16px;margin:20px 0 8px}
+.mut{color:var(--mut);font-size:13px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:6px 12px;border-radius:999px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.kpi{background:var(--card);border-radius:12px;padding:12px}
+.kpi b{display:block;font-size:20px;margin-top:2px}
+.cats{display:grid;gap:8px}
+.cat{background:var(--card);border-radius:12px;padding:12px 14px;cursor:pointer;border:1px solid transparent}
+.cat:hover{border-color:var(--acc)}
+.cat .row{display:flex;justify-content:space-between;gap:8px}
+.bar{height:6px;background:var(--line);border-radius:4px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.back{border:none;background:none;color:var(--acc);font-size:15px;cursor:pointer;padding:0;margin-bottom:6px}
+.neg{color:#2e8b57}
+.note{background:var(--card);border-radius:12px;padding:10px 12px;margin-top:16px;font-size:13px;color:var(--mut)}
+.tag{display:inline-block;background:var(--acc);color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;margin:10px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Cartão de crédito</h1>
+<div class="mut" id="upd"></div>
+<div class="tag" id="tag-proj" hidden>Projeção de janeiro: só parcelas e recorrentes. Pontuais ficam de fora. Vale quando a fatura de janeiro fechar.</div>
+
+<div class="tabs" id="months"></div>
+
+<div id="view-month">
+  <div class="kpis">
+    <div class="kpi"><span class="mut">Total da fatura</span><b id="k-total"></b></div>
+    <div class="kpi"><span class="mut">Parcelas</span><b id="k-parc"></b></div>
+    <div class="kpi"><span class="mut">Assinaturas</span><b id="k-ass"></b></div>
+    <div class="kpi"><span class="mut">Compras avulsas</span><b id="k-avu"></b></div>
+  </div>
+  <h2>Por categoria <span class="mut">(toque para ver as compras)</span></h2>
+  <div class="cats" id="cats"></div>
+
+  <div id="view-detail" hidden>
+    <button class="back" id="back">← voltar às categorias</button>
+    <h2 id="det-title"></h2>
+    <table>
+      <thead><tr><th>Data</th><th>Descrição</th><th>Parc.</th><th class="n">Valor</th></tr></thead>
+      <tbody id="det-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<div id="view-parc" hidden>
+  <h2>Parcelas em andamento</h2>
+  <table>
+    <thead><tr><th>Compra</th><th class="n">Parcela</th><th class="n">Faltam</th><th class="n">Ainda a pagar</th><th>Última</th></tr></thead>
+    <tbody id="parc-body"></tbody>
+    <tfoot><tr><th colspan="3">Total</th><th class="n" id="parc-tot"></th><th></th></tr></tfoot>
+  </table>
+</div>
+
+<div class="tabs" style="margin-top:16px">
+  <button class="tab on" data-view="month">Por mês</button>
+  <button class="tab" data-view="parc">Parcelas</button>
+</div>
+
+<div class="note">Painel com os dados até a fatura de dezembro de 2026. Os valores são de um momento específico: quando a planilha for atualizada, este painel também precisa ser atualizado.</div>
+
+<script>
+// Compras da fatura: [data, mês de pagamento, descrição, cartão, valor, parcela, tipo, categoria, obs]
+const ROWS = [
+["2026-07-08","2026-11","Auto Peças Parobé","Cartão",95,"4/4","Parcela","Veículo transporte",""],
+["2026-09-10","2026-11","Troca Certa Parobé","Cartão",103.13,"2/3","Parcela","Veículo transporte",""],
+["2026-09-11","2026-11","Classic Auto Center","Cartão",321.74,"2/5","Parcela","Veículo transporte",""],
+["2026-10-21","2026-11","Classic Auto Center","Cartão",303.5,"1/2","Parcela","Veículo transporte",""],
+["2026-10-09","2026-11","Renner","Cartão",119.9,"1/3","Parcela","Vestuário",""],
+["2026-10-03","2026-11","Renner","Cartão",89.9,"2/3","Parcela","Vestuário",""],
+["2026-07-22","2026-11","Lojas iPlace","Cartão",87.8,"4/10","Parcela","Compras e casa",""],
+["2026-09-22","2026-11","Mercado Livre","Cartão",70.21,"2/2","Parcela","Compras e casa",""],
+["2026-03-23","2026-11","Isabela Schnorr","Cartão",34.62,"8/10","Parcela","Educação",""],
+["2026-07-24","2026-11","ZP Anamor Store","Cartão",44.98,"4/5","Parcela","Vestuário",""],
+["2026-08-25","2026-11","Aquarel","Cartão",19.66,"3/12","Parcela","Educação",""],
+["2026-08-28","2026-11","Recanto Gaúcho","Cartão",167.66,"3/3","Parcela","Vestuário",""],
+["2026-09-16","2026-11","Shopee Tecnologia","Cartão",65.58,"2/4","Parcela","Compras e casa",""],
+["2026-09-21","2026-11","Shopee Vfluxo Decor","Cartão",52.69,"2/2","Parcela","Compras e casa",""],
+["2026-10-15","2026-11","Hubla","Cartão",29.9,"1/12","Parcela","Educação",""],
+["2026-11-09","2026-11","Anuidade Diferenciada","Cartão",12.9,"5/12","Parcela","Impostos, taxas e contabilidade","Tarifa do cartão"],
+["2026-10-09","2026-11","Apple.com/bill","Cartão",32.9,"","Assinatura","LD","Não apareceu na fatura de dezembro"],
+["2026-10-09","2026-11","Apple.com/bill","Cartão",66.9,"","Assinatura","Assinaturas e apps",""],
+["2026-10-13","2026-11","Apple.com/bill","Cartão",19.9,"","Assinatura","Assinaturas e apps",""],
+["2026-10-16","2026-11","Apple.com/bill","Cartão",32.9,"","Assinatura","LD",""],
+["2026-10-17","2026-11","Apple.com/bill","Cartão",11.9,"","Assinatura","LD",""],
+["2026-11-09","2026-11","Apple.com/bill","Cartão",66.9,"","Assinatura","LD",""],
+["2026-11-09","2026-11","Apple.com/bill","Cartão",59,"","Assinatura","LD",""],
+["2026-11-09","2026-11","Apple.com/bill","Cartão",65.8,"","Assinatura","LD",""],
+["2026-10-16","2026-11","Adobe","Cartão",189,"","Assinatura","LD",""],
+["2026-10-20","2026-11","Canva","Cartão",34.9,"","Assinatura","LD",""],
+["2026-11-01","2026-11","Google Workspace","Cartão",40.9,"","Assinatura","LD",""],
+["2026-10-25","2026-11","Google","Cartão",3.9,"","Assinatura","Assinaturas e apps","Em novembro virou R$ 14,99"],
+["2026-10-29","2026-11","PG *46Graus","Cartão",48,"","Assinatura","LD",""],
+["2026-10-12","2026-11","Mercado Livre","Cartão",56.05,"","Pontual","Compras e casa",""],
+["2026-10-30","2026-11","Schein Comércio de Materiais","Cartão",50.8,"","Pontual","Compras e casa",""],
+["2026-10-16","2026-11","L Faccin da Silva (restaurante)","Cartão",77.99,"","Variável","Alimentação",""],
+["2026-10-18","2026-11","WV Comércio de Combustíveis","Cartão",100,"","Variável","Veículo transporte",""],
+["2026-03-23","2026-12","Isabela Schnorr","Cartão 6827",34.62,"9/10","Parcela","Educação",""],
+["2026-07-22","2026-12","Lojas iPlace","Cartão 6827",87.8,"5/10","Parcela","Compras e casa",""],
+["2026-09-10","2026-12","Troca Certa Parobé","Cartão 6827",103.13,"3/3","Parcela","Veículo transporte",""],
+["2026-09-11","2026-12","Classic Auto Center","Cartão 6827",321.74,"3/5","Parcela","Veículo transporte",""],
+["2026-10-03","2026-12","Renner","Cartão 6827",89.9,"3/3","Parcela","Vestuário",""],
+["2026-10-09","2026-12","Renner","Cartão 6827",119.9,"2/3","Parcela","Vestuário",""],
+["2026-10-21","2026-12","Classic Auto Center","Cartão 6827",303.5,"2/2","Parcela","Veículo transporte",""],
+["2026-11-13","2026-12","Apple.com/bill","Cartão 6827",19.9,"","Assinatura","Assinaturas e apps",""],
+["2026-11-17","2026-12","Infpay Christian Carlos N","Cartão 6827",160,"","Pontual","LD",""],
+["2026-11-28","2026-12","M Edinger Parafusos e Ferragens","Cartão 6827",49,"","Pontual","Compras e casa",""],
+["2026-11-29","2026-12","Mercado Livre","Cartão 6827",87.8,"","Pontual","Compras e casa",""],
+["2026-11-29","2026-12","Mercado Livre","Cartão 6827",33,"1/3","Parcela","Compras e casa",""],
+["2026-12-02","2026-12","HDR Purificadores de Água","Cartão 6827",253.2,"1/6","Parcela","Compras e casa",""],
+["2026-12-04","2026-12","Havan Taquara","Cartão 6827",82.01,"1/5","Parcela","Compras e casa",""],
+["2026-07-24","2026-12","ZP Anamor Store","Cartão 3730",44.98,"5/5","Parcela","Vestuário",""],
+["2026-08-25","2026-12","Aquarel","Cartão 3730",19.66,"4/12","Parcela","Educação",""],
+["2026-09-16","2026-12","Shopee Tecnologia","Cartão 3730",65.58,"3/4","Parcela","Compras e casa",""],
+["2026-10-15","2026-12","Hubla","Cartão 3730",29.9,"2/12","Parcela","Educação",""],
+["2026-11-16","2026-12","Adobe","Cartão 3730",189,"","Assinatura","LD",""],
+["2026-11-16","2026-12","Adobe","Cartão 3730",62.68,"","Pontual","LD","Segunda cobrança: o que é?"],
+["2026-11-16","2026-12","Adobe (crédito)","Cartão 3730",-100.6,"","Crédito","LD","Estorno/crédito"],
+["2026-11-17","2026-12","Canon","Cartão 3730",152.21,"1/10","Parcela","LD",""],
+["2026-11-20","2026-12","Canva","Cartão 3730",35,"","Assinatura","LD",""],
+["2026-11-25","2026-12","Google","Cartão 3730",14.99,"","Assinatura","Assinaturas e apps",""],
+["2026-11-28","2026-12","PG *46Graus","Cartão 3730",48,"","Assinatura","LD",""],
+["2026-12-01","2026-12","Google Workspace","Cartão 3730",40.9,"","Assinatura","LD",""],
+["2026-12-09","2026-12","Apple.com/bill","Cartão 3730",65.8,"","Assinatura","LD",""],
+["2026-12-09","2026-12","Apple.com/bill","Cartão 3730",59,"","Assinatura","LD",""],
+["2026-12-09","2026-12","Apple.com/bill","Cartão 3730",66.9,"","Assinatura","Assinaturas e apps",""],
+["2027-01-20","2027-01","Isabela Schnorr","Projeção",34.62,"10/10","Parcela","Educação",""],
+["2027-01-20","2027-01","Lojas iPlace","Projeção",87.8,"6/10","Parcela","Compras e casa",""],
+["2027-01-20","2027-01","Classic Auto Center","Projeção",321.74,"4/5","Parcela","Veículo transporte",""],
+["2027-01-20","2027-01","Renner","Projeção",119.9,"3/3","Parcela","Vestuário",""],
+["2027-01-20","2027-01","Mercado Livre","Projeção",33,"2/3","Parcela","Compras e casa",""],
+["2027-01-20","2027-01","HDR Purificadores de Água","Projeção",253.2,"2/6","Parcela","Compras e casa",""],
+["2027-01-20","2027-01","Havan Taquara","Projeção",82.01,"2/5","Parcela","Compras e casa",""],
+["2027-01-20","2027-01","Canon","Projeção",152.21,"2/10","Parcela","LD",""],
+["2027-01-20","2027-01","Aquarel","Projeção",19.66,"5/12","Parcela","Educação",""],
+["2027-01-20","2027-01","Shopee Tecnologia","Projeção",65.58,"4/4","Parcela","Compras e casa",""],
+["2027-01-20","2027-01","Hubla","Projeção",29.9,"3/12","Parcela","Educação",""],
+["2027-01-20","2027-01","Apple.com/bill","Projeção",19.9,"","Assinatura","Assinaturas e apps",""],
+["2027-01-20","2027-01","Apple.com/bill","Projeção",65.8,"","Assinatura","LD",""],
+["2027-01-20","2027-01","Apple.com/bill","Projeção",59,"","Assinatura","LD",""],
+["2027-01-20","2027-01","Apple.com/bill","Projeção",66.9,"","Assinatura","Assinaturas e apps",""],
+["2027-01-20","2027-01","Adobe","Projeção",189,"","Assinatura","LD",""],
+["2027-01-20","2027-01","Canva","Projeção",35,"","Assinatura","LD",""],
+["2027-01-20","2027-01","Google","Projeção",14.99,"","Assinatura","Assinaturas e apps",""],
+["2027-01-20","2027-01","Google Workspace","Projeção",40.9,"","Assinatura","LD",""],
+["2027-01-20","2027-01","PG *46Graus","Projeção",48,"","Assinatura","LD",""]
+];
+// Parcelas em andamento: [compra, parcela atual, total, valor, última parcela (mês)]
+const PARC = [
+["Isabela Schnorr",9,10,34.62,"2027-01"],
+["Lojas iPlace",5,10,87.8,"2027-05"],
+["Classic Auto Center",3,5,321.74,"2027-02"],
+["Renner",2,3,119.9,"2027-01"],
+["Mercado Livre",1,3,33,"2027-02"],
+["HDR Purificadores de Água",1,6,253.2,"2027-05"],
+["Havan Taquara",1,5,82.01,"2027-04"],
+["Canon",1,10,152.21,"2027-09"],
+["Aquarel",4,12,19.66,"2027-08"],
+["Shopee Tecnologia",3,4,65.58,"2027-01"],
+["Hubla",2,12,29.9,"2027-10"]
+];
+const ATUALIZADO = "dez/2026";
+const MESES = {"2026-11":"Novembro/26","2026-12":"Dezembro/26","2027-01":"Janeiro/27 (projeção)"};
+const ASSIN = ["Assinaturas e apps","LD"];
+const fmt = v => (v<0?"−":"") + "R$ " + Math.abs(v).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+const mesCurto = m => { const [y,mm]=m.split("-"); const n=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"]; return n[+mm-1]+"/"+y.slice(2); };
+const dataBr = d => { const [y,m,dd]=d.split("-"); return dd+"/"+m+"/"+y; };
+
+let mesAtual = "2026-12";
+const meses = [...new Set(ROWS.map(r=>r[1]))].sort();
+
+function renderTabs(){
+  const box = document.getElementById("months"); box.innerHTML="";
+  meses.forEach(m=>{
+    const b=document.createElement("button"); b.className="tab"+(m===mesAtual?" on":"");
+    b.textContent = MESES[m] || mesCurto(m); b.onclick=()=>{mesAtual=m; renderTabs(); renderMes(); showDetail(null);};
+    box.appendChild(b);
+  });
+}
+
+function renderMes(){
+  document.getElementById("tag-proj").hidden = mesAtual !== "2027-01";
+  const rows = ROWS.filter(r=>r[1]===mesAtual && r[6]!=="Crédito" || (r[1]===mesAtual && r[6]==="Crédito"));
+  const total = rows.reduce((s,r)=>s+r[4],0);
+  const parc = rows.filter(r=>r[6]==="Parcela").reduce((s,r)=>s+r[4],0);
+  const ass = rows.filter(r=>r[6]==="Assinatura").reduce((s,r)=>s+r[4],0);
+  const avu = total - parc - ass;
+  document.getElementById("k-total").textContent = fmt(total);
+  document.getElementById("k-parc").textContent = fmt(parc);
+  document.getElementById("k-ass").textContent = fmt(ass);
+  document.getElementById("k-avu").textContent = fmt(avu);
+
+  const cats = {};
+  rows.forEach(r=>{ cats[r[7]] = (cats[r[7]]||0)+r[4]; });
+  const list = Object.entries(cats).sort((a,b)=>b[1]-a[1]);
+  const max = list.length ? list[0][1] : 1;
+  const box = document.getElementById("cats"); box.innerHTML="";
+  list.forEach(([c,v])=>{
+    const n = rows.filter(r=>r[7]===c).length;
+    const d=document.createElement("div"); d.className="cat";
+    d.innerHTML = `<div class="row"><b>${c}</b><b>${fmt(v)}</b></div>
+      <div class="mut">${n} ${n===1?"compra":"compras"} · ${(v/total*100).toFixed(0)}% da fatura</div>
+      <div class="bar"><i style="width:${(v/max*100).toFixed(1)}%"></i></div>`;
+    d.onclick=()=>showDetail(c);
+    box.appendChild(d);
+  });
+  document.getElementById("view-detail").hidden = true;
+  document.getElementById("cats").hidden = false;
+}
+
+function showDetail(cat){
+  const det = document.getElementById("view-detail");
+  if(!cat){ det.hidden=true; document.getElementById("cats").hidden=false; return; }
+  const rows = ROWS.filter(r=>r[1]===mesAtual && r[7]===cat).sort((a,b)=>a[0]<b[0]?-1:1);
+  const total = rows.reduce((s,r)=>s+r[4],0);
+  document.getElementById("det-title").textContent = `${cat} · ${fmt(total)}`;
+  document.getElementById("det-body").innerHTML = rows.map(r=>`
+    <tr><td>${dataBr(r[0])}</td>
+    <td>${r[2]}${r[8]?`<div class="mut">${r[8]}</div>`:""}${r[3]!=="Cartão"?`<div class="mut">${r[3]}</div>`:""}</td>
+    <td>${r[5]||"—"}</td>
+    <td class="n ${r[4]<0?"neg":""}">${fmt(r[4])}</td></tr>`).join("");
+  document.getElementById("cats").hidden = true;
+  det.hidden = false;
+}
+document.getElementById("back").onclick=()=>showDetail(null);
+
+function renderParc(){
+  const hoje = "2026-12";
+  const rows = PARC.map(([n,at,tot,v,ult])=>{
+    const faltam = tot-at;
+    return {n,at,tot,faltam,v,saldo:faltam*v,ult};
+  }).sort((a,b)=>b.saldo-a.saldo);
+  const soma = rows.reduce((s,r)=>s+r.saldo,0);
+  document.getElementById("parc-body").innerHTML = rows.map(r=>`
+    <tr><td>${r.n}</td><td class="n">${r.at}/${r.tot} · ${fmt(r.v)}</td><td class="n">${r.faltam}</td>
+    <td class="n">${fmt(r.saldo)}</td><td>${mesCurto(r.ult)}</td></tr>`).join("");
+  document.getElementById("parc-tot").textContent = fmt(soma);
+}
+
+document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("[data-view]").forEach(x=>x.classList.toggle("on",x===b));
+  document.getElementById("view-month").hidden = b.dataset.view!=="month";
+  document.getElementById("view-parc").hidden = b.dataset.view!=="parc";
+});
+
+document.getElementById("upd").textContent = "Atualizado com os dados até " + ATUALIZADO;
+renderTabs(); renderMes(); renderParc();
+</script>
+</body>
+</html>
